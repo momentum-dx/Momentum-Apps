@@ -1,7 +1,6 @@
 #include "barcode_app.h"
 
 #include "barcode_app_icons.h"
-#include <assets_icons.h>
 #include <notification/notification.h>
 #include <notification/notification_messages.h>
 
@@ -96,17 +95,19 @@ bool get_file_name_from_path(FuriString* file_path, FuriString* file_name, bool 
 }
 
 /**
- * Creates the barcode folder
+ * Creates the barcode folder if it does not exist
+ * @returns true if the folder exists or was created
 */
-void init_folder() {
+bool init_folder() {
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    FURI_LOG_I(TAG, "Creating barcodes folder");
-    if(storage_simply_mkdir(storage, DEFAULT_USER_BARCODES)) {
-        FURI_LOG_I(TAG, "Barcodes folder successfully created!");
-    } else {
-        FURI_LOG_I(TAG, "Barcodes folder already exists.");
+    //simply_mkdir also returns true when the folder already exists,
+    //false is a real failure, e.g. a missing SD card
+    bool folder_ready = storage_simply_mkdir(storage, DEFAULT_USER_BARCODES);
+    if(!folder_ready) {
+        FURI_LOG_E(TAG, "Could not create the barcodes folder");
     }
     furi_record_close(RECORD_STORAGE);
+    return folder_ready;
 }
 
 void select_barcode_item(BarcodeApp* app) {
@@ -181,15 +182,7 @@ void edit_barcode_item(BarcodeApp* app) {
         reason = read_raw_data(file_path, raw_type, raw_data);
         if(reason != OKCode) {
             FURI_LOG_E(TAG, "Could not read data correctly");
-            with_view_model(
-                app->message_view->view,
-                MessageViewModel * model,
-                { model->message = get_error_code_message(reason); },
-                true);
-
-            view_dispatcher_switch_to_view(
-                create_view_object->barcode_app->view_dispatcher, MessageErrorView);
-
+            message_view_show(app->message_view, get_error_code_message(reason), MainMenuView);
         } else {
             BarcodeTypeObj* type_obj = get_type(raw_type);
             if(type_obj->type == UNKNOWN) {
@@ -276,7 +269,6 @@ uint32_t exit_callback(void* context) {
 void free_app(BarcodeApp* app) {
     FURI_LOG_I(TAG, "Freeing Data");
 
-    init_folder();
     free_types();
 
     view_dispatcher_remove_view(app->view_dispatcher, TextInputView);
@@ -321,6 +313,7 @@ int32_t barcode_main(void* p) {
     UNUSED(p);
     BarcodeApp* app = malloc(sizeof(BarcodeApp));
     init_types();
+    init_folder();
     app->event_queue = furi_message_queue_alloc(8, sizeof(InputEvent));
 
     // Register view port in GUI
@@ -379,16 +372,19 @@ int32_t barcode_main(void* p) {
         128,
         64,
         "\e#Error Codes\n"
-        "\e#Wrong # Of Characters\n"
-        "The barcode data has too \nmany or too few characters\n"
-        "UPC-A: 11-12 characters\n"
-        "EAN-8: 7-8 characters\n"
-        "EAN-13: 12-13 characters\n"
-        "Code128C - even # of \ncharacters\n"
+        "\e#Format Rules\n"
+        "UPC-A: 11-12 digits\n"
+        "EAN-8: 7-8 digits\n"
+        "EAN-13: 12-13 digits\n"
+        "For UPC/EAN, the shorter form gets a calculated check digit. Hyphens/spaces are ignored.\n"
+        "Code 39: A-Z, 0-9, space, - . $ / + %. Outer * guards are optional and added automatically.\n"
+        "Code 128: printable ASCII.\n"
+        "Code 128C: digits only; hyphens/spaces are ignored and odd digit counts receive a leading zero.\n"
+        "Codabar: 0-9, - $ : / . + with optional A-D outer guards. Missing guards are added automatically.\n"
+        "QR Code: printable ASCII. The screen-readable version 1 symbol fits 41 digits, 25 QR alphanumeric characters, or 17 general ASCII characters.\n"
         "\n"
         "\e#Invalid Characters\n"
-        "The barcode data has invalid \ncharacters.\n"
-        "Ex: UPC-A, EAN-8, EAN-13 barcodes can only have \nnumbers while Code128 can \nhave almost any character\n"
+        "Only characters supported by the selected format are shown and accepted.\n"
         "\n"
         "\e#Unsupported Type\n"
         "The barcode type is not \nsupported by this application\n"
@@ -424,12 +420,16 @@ int32_t barcode_main(void* p) {
         "This is a barcode generator\n"
         "capable of generating UPC-A,\n"
         "EAN-8, EAN-13, Code-39,\n"
-        "Codabar, and Code-128\n"
+        "Codabar, Code-128, and QR\n"
         "\n"
-        "author: @Kingal1337\n"
+        "Original author:\n"
+        "@Kingal1337\n"
         "\n"
-        "For more information or\n"
-        "issues, go to\n"
+        "QR and keyboard revisions:\n"
+        "AzureSky\n"
+        "https://github.com/AzzureSkyy/barcode-generator-azuresky\n"
+        "\n"
+        "Original project:\n"
         "https://github.com/Kingal1337/flipper-barcode-generator");
     view_set_previous_callback(widget_get_view(app->about_widget), main_menu_callback);
     view_dispatcher_add_view(

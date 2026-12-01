@@ -16,7 +16,7 @@
 
 #define TAG "BARCODE"
 
-#define VERSION      "1.1"
+#define VERSION      "2.0"
 #define FILE_VERSION "1"
 
 #define TEXT_BUFFER_SIZE 128
@@ -85,6 +85,8 @@ enum Views {
 };
 
 void submenu_callback(void* context, uint32_t index);
+
+bool init_folder();
 
 uint32_t main_menu_callback(void* context);
 
