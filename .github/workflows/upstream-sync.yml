@@ -2,7 +2,7 @@ name: "Upstream sync"
 
 on:
   schedule:
-    - cron: "0 15 * * 0"
+    - cron: "0 13 * * 0"
   workflow_dispatch:
 
 permissions:
@@ -84,6 +84,29 @@ jobs:
             fi
           }
 
+          # Merge the PR once Build passes on its head commit. A merge commit keeps the upstream and
+          # subtree history, so the next sync only brings newer commits.
+          land() {
+            n=$(open_prs "$1")
+            [ -n "$n" ] || return 1
+            sha=$(gh pr view "$n" --json headRefOid --jq .headRefOid)
+            run=
+            for _ in $(seq 30); do
+              run=$(gh run list --workflow build.yml --commit "$sha" --event workflow_dispatch --limit 1 \
+                --json databaseId --jq '.[0].databaseId // empty')
+              [ -n "$run" ] && break
+              sleep 10
+            done
+            [ -n "$run" ] || { echo "No build.yml run for #$n"; return 1; }
+            gh run watch "$run" --interval 30 > /dev/null
+            if [ "$(gh run view "$run" --json conclusion --jq .conclusion)" != success ]; then
+              echo "build.yml failed for #$n, leaving it open"
+              return 1
+            fi
+            gh pr merge "$n" --merge --match-head-commit "$sha" || return 1
+            git fetch -q --no-tags origin dev
+          }
+
           sync_upstream() {
             repo=Next-Flip/Momentum-Apps
             branch=sync/upstream
@@ -122,7 +145,8 @@ jobs:
             for n in $issues; do gh issue close "$n" --comment "Closing: Momentum-Apps dev now merges cleanly."; done
             publish "$branch" "$msg" \
               "Merges \`Next-Flip/Momentum-Apps\` dev into \`dev\` ($count new commits): $compare" \
-              upstream/dev
+              upstream/dev || return 1
+            land "$branch"
           }
 
           sync_apps() {
@@ -180,7 +204,8 @@ jobs:
           Pinned, never updated:
 
           $(list "${pinned[@]}")"
-            publish "$branch" "$msg" "$body" origin/dev
+            publish "$branch" "$msg" "$body" origin/dev || return 1
+            land "$branch"
           }
 
           failed=0
