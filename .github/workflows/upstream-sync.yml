@@ -104,6 +104,8 @@ jobs:
               return 1
             fi
             gh pr merge "$n" --merge --match-head-commit "$sha" || return 1
+            # Merges by GITHUB_TOKEN skip the repo's auto-delete setting.
+            git push -q origin --delete "$1" || true
             git fetch -q --no-tags origin dev
           }
 
@@ -176,6 +178,30 @@ jobs:
                 tail -n 5 "$RUNNER_TEMP/app.log"
               fi
             done < <(find . -name .gitsubtree -not -path './.git/*' | sed 's|^\./||; s|/\.gitsubtree$||' | sort)
+
+            # One issue per app whose update conflicts, closed once the app no longer conflicts.
+            # Listed, not searched: the search index lags behind new issues.
+            conflict_issues=$(gh issue list --state open --limit 500 --json number,title \
+              --jq '.[] | select(.title | test("^Upstream sync: .+ has conflicts$")) | "\(.number) \(.title)"')
+            for app in "${skipped[@]}"; do
+              title="Upstream sync: $app has conflicts"
+              issue_body=$(printf 'Updating `%s` from its upstream conflicts:\n\n%s\n\nMerge it by hand with `python3 .subtrees/update.py %s`.\n' \
+                "$app" "$(grep -v '^#' "$app/.gitsubtree" | awk '{print "- " $1 " `" $2 "`"}')" "$app")
+              issues=$(awk -v t="$title" '{ n = $1; sub(/^[0-9]+ /, ""); if ($0 == t) print n }' <<< "$conflict_issues")
+              if [ -n "$issues" ]; then
+                for n in $issues; do gh issue edit "$n" --body "$issue_body"; done
+              else
+                gh issue create --title "$title" --body "$issue_body" --assignee Project516
+              fi
+            done
+            while read -r n title; do
+              [ -n "$n" ] || continue
+              app=${title#Upstream sync: }
+              app=${app% has conflicts}
+              [ -f "$app/.gitsubtree" ] || continue
+              case " ${skipped[*]} ${errored[*]} " in *" $app "*) continue ;; esac
+              gh issue close "$n" --comment "Closing: \`$app\` no longer conflicts."
+            done <<< "$conflict_issues"
 
             prs=$(open_prs "$branch")
             if [ "${#updated[@]}" -eq 0 ]; then
