@@ -132,7 +132,7 @@ jobs:
 
             auto=''
             if ! git merge --no-ff -m "$msg" upstream/dev \
-              && ! { auto=$(python3 .github/scripts/resolve_conflicts.py) && git commit -q --no-edit; }; then
+              && ! { auto=$(python3 .github/scripts/resolve_conflicts.py) && git commit -q --no-edit --cleanup=strip; }; then
               files=$(git diff --name-only --diff-filter=U)
               git merge --abort
               git switch --detach origin/dev
