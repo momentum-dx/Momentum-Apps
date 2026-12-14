@@ -47,6 +47,7 @@ jobs:
       - name: "Sync upstream and apps"
         env:
           SUBTREE_SKIP_CONFLICTS: "1"
+          SUBTREE_RESOLVE_CONFLICTS: .github/scripts/resolve_conflicts.py
         run: |
           set -uo pipefail
           git fetch --no-tags origin dev
@@ -129,7 +130,9 @@ jobs:
             compare="https://github.com/$repo/compare/$base...$(git rev-parse upstream/dev)"
             git switch -C "$branch" origin/dev
 
-            if ! git merge --no-ff -m "$msg" upstream/dev; then
+            auto=''
+            if ! git merge --no-ff -m "$msg" upstream/dev \
+              && ! { auto=$(python3 .github/scripts/resolve_conflicts.py) && git commit -q --no-edit --cleanup=strip; }; then
               files=$(git diff --name-only --diff-filter=U)
               git merge --abort
               git switch --detach origin/dev
@@ -145,8 +148,12 @@ jobs:
             fi
 
             for n in $issues; do gh issue close "$n" --comment "Closing: Momentum-Apps dev now merges cleanly."; done
+            note=
+            if [ -n "$auto" ]; then
+              note=" Conflicts resolved automatically: $(sed 's/^/`/; s/$/`/' <<< "$auto" | paste -sd, - | sed 's/,/, /g')."
+            fi
             publish "$branch" "$msg" \
-              "Merges \`Next-Flip/Momentum-Apps\` dev into \`dev\` ($count new commits): $compare" \
+              "Merges \`Next-Flip/Momentum-Apps\` dev into \`dev\` ($count new commits): $compare.$note" \
               upstream/dev || return 1
             land "$branch"
           }
@@ -155,7 +162,7 @@ jobs:
             branch=sync/apps
             msg="chore: update bundled apps from their upstreams"
             git switch -C "$branch" origin/dev
-            updated=() skipped=() errored=() pinned=()
+            updated=() resolved=() skipped=() errored=() pinned=()
 
             while read -r app; do
               case " $PINNED_APPS " in *" $app "*) pinned+=("$app"); continue ;; esac
@@ -166,6 +173,7 @@ jobs:
                   echo "skipped (conflict): $app"
                 elif [ "$(git rev-parse HEAD)" != "$before" ]; then
                   updated+=("$app")
+                  grep -q '^CONFLICT_RESOLVED:' "$RUNNER_TEMP/app.log" && resolved+=("$app")
                   echo "updated: $app"
                 fi
               else
@@ -218,6 +226,10 @@ jobs:
           Updated:
 
           $(list "${updated[@]}")
+
+          Conflicts resolved automatically (check these):
+
+          $(list "${resolved[@]}")
 
           Skipped because the merge conflicts (merge by hand):
 

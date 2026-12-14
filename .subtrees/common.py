@@ -70,6 +70,11 @@ def send_alert(title, message):
 
 def check_merge_result(path, repo, result, status):
     if "Automatic merge failed; fix conflicts and then commit the result." in result:
+        resolver = os.environ.get("SUBTREE_RESOLVE_CONFLICTS")
+        if resolver and subprocess.run([sys.executable, resolver]).returncode == 0:
+            git("commit", "--no-edit", "--cleanup=strip")
+            print(f"CONFLICT_RESOLVED: {path}")
+            return
         if os.environ.get("SUBTREE_SKIP_CONFLICTS"):
             git("merge", "--abort")
             print(f"CONFLICT_SKIPPED: {path}")
