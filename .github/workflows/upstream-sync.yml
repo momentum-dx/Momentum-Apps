@@ -33,6 +33,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Without this, an app with "text=auto" conflicts on every line of its CRLF files.
+          git config merge.renormalize true
 
       - name: "Ensure git subtree is available"
         run: |
